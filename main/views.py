@@ -151,33 +151,45 @@ def add_account(request):
         platform = request.POST.get('platform')
         username = request.POST.get('username')
         
-        # Check if account already exists
-        account, created = SocialAccount.objects.get_or_create(
+        # Delete any existing account and posts for this user/platform/username
+        # This ensures fresh sync without old sample data
+        existing_account = SocialAccount.objects.filter(
+            user=request.user,
+            platform=platform,
+            username=username
+        ).first()
+        
+        if existing_account:
+            # Delete old posts for this account to remove sample data
+            Post.objects.filter(account=existing_account).delete()
+            existing_account.delete()
+        
+        # Create new account with default values (will be updated by sync)
+        account = SocialAccount.objects.create(
             user=request.user,
             platform=platform,
             username=username,
-            defaults={'followers_count': random.randint(1000, 50000)}
+            followers_count=0,  # Will be updated by Instagram sync
+            following_count=0,
+            posts_count=0
         )
         
-        if created:
-            # If it's Instagram, sync real data
-            if platform == "instagram":
-                try:
-                    sync_public_instagram_account(
-                        username=username,
-                        user=request.user
-                    )
-                except Exception as e:
-                    print(f"Instagram sync error: {e}")
-                    # Generate sample data as fallback
-                    generate_sample_posts(account)
-            else:
-                # For other platforms, generate sample data
-                generate_sample_posts(account)
+        # If it's Instagram, sync real data
+        if platform == "instagram":
+            try:
+                sync_public_instagram_account(
+                    username=username,
+                    user=request.user
+                )
+            except Exception as e:
+                print(f"Instagram sync error: {e}")
+                # Don't generate sample data - just show empty account
+        # For other platforms, leave account empty (no sample data)
         
         return redirect('dashboard')
     
     return render(request, 'add_account.html')
+
 @login_required
 def analytics(request):
     accounts = SocialAccount.objects.filter(user=request.user)
